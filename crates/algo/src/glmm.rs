@@ -1538,6 +1538,8 @@ fn fit_lmm(
         let mut alpha = 1.0;
         let mut accepted = None;
         for _ in 0..=settings.max_step_halving {
+            // a cancelled `reml_eval` below looks like a rejected step
+            crate::check_cancelled()?;
             let mut cand = theta.clone();
             let mut ok = true;
             for (c, s) in cand.iter_mut().zip(&step) {
@@ -1684,6 +1686,7 @@ fn moment_start(
         let mut ss = 0.0;
         let mut wsum = 0.0;
         for s in 0..ns {
+            crate::check_cancelled()?;
             let mut sum = 0.0;
             let mut ww = 0.0;
             for i in 0..n {
@@ -2070,6 +2073,7 @@ fn reml_grad_hess(
         let nk = at(&data.subjects.counts, i)?;
         let _off = at(&data.subjects.offsets, i)?;
         for s in 0..nk {
+            crate::check_cancelled()?;
             let e = indicator_column(&data.subjects, z_scale, i, s, n)?;
             let pe = apply_p(
                 &e,
@@ -2163,6 +2167,7 @@ fn z_p_z(
     };
     let mut kf = vec![0.0; q.saturating_mul(q)];
     for i in 0..q {
+        crate::check_cancelled()?;
         for j in 0..q {
             let mut s = 0.0;
             for t in 0..q {
@@ -2172,6 +2177,7 @@ fn z_p_z(
         }
     }
     for i in 0..q {
+        crate::check_cancelled()?;
         for j in 0..q {
             let mut s = 0.0;
             for t in 0..q {
@@ -2185,6 +2191,7 @@ fn z_p_z(
         let off = at(&data.subjects.offsets, spec)?;
         let nk = at(&data.subjects.counts, spec)?;
         for s in 0..nk {
+            crate::check_cancelled()?;
             let e = indicator_column(&data.subjects, z_scale, spec, s, n)?;
             for j in 0..p {
                 let mut sdot = 0.0;
@@ -2208,6 +2215,7 @@ fn z_p_z(
     }
     let mut zpz = zqz;
     for i in 0..q {
+        crate::check_cancelled()?;
         for j in 0..q {
             let mut s = 0.0;
             for t in 0..p {
@@ -2235,6 +2243,7 @@ fn trace_p(data: &Prepared, _z_scale: &[f64], eval: &RemlEval, phi: f64) -> Resu
     };
     let mut xtq2x = vec![0.0; data.p.saturating_mul(data.p)];
     for j in 0..data.p {
+        crate::check_cancelled()?;
         let qj = vget(&eval.qx, j)?;
         for i in 0..data.p {
             let qi = vget(&eval.qx, i)?;
@@ -2266,6 +2275,7 @@ fn trace_p2(data: &Prepared, z_scale: &[f64], eval: &RemlEval, phi: f64) -> Resu
         let mut fsfs = 0.0;
         let mut tmp = vec![0.0; q.saturating_mul(q)];
         for i in 0..q {
+            crate::check_cancelled()?;
             for j in 0..q {
                 let mut s = 0.0;
                 for t in 0..q {
@@ -2287,12 +2297,14 @@ fn trace_p2(data: &Prepared, z_scale: &[f64], eval: &RemlEval, phi: f64) -> Resu
     };
     let mut q2x = Vec::with_capacity(p);
     for j in 0..p {
+        crate::check_cancelled()?;
         let qj = vget(&eval.qx, j)?;
         q2x.push(apply_q(qj, z_scale, &data.subjects, &eval.d_inv, phi)?);
     }
     let mut xtq2x = vec![0.0; p.saturating_mul(p)];
     let mut xtq3x = vec![0.0; p.saturating_mul(p)];
     for i in 0..p {
+        crate::check_cancelled()?;
         let qi = vget(&eval.qx, i)?;
         for j in 0..p {
             let qj = vget(&eval.qx, j)?;
@@ -2354,6 +2366,7 @@ fn random_moments(
         let off = at(&data.subjects.offsets, spec)?;
         let nk = at(&data.subjects.counts, spec)?;
         for s in 0..nk {
+            crate::check_cancelled()?;
             let e = indicator_column(&data.subjects, z_scale, spec, s, n)?;
             for j in 0..p {
                 let qj = vget(&eval.qx, j)?;
@@ -2387,6 +2400,7 @@ fn random_moments(
         }
     }
     for i in 0..q {
+        crate::check_cancelled()?;
         for j in 0..q {
             let mut s = 0.0;
             for t in 0..p {
