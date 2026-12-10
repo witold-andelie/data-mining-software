@@ -9,8 +9,8 @@ without it, on Windows and on Apple-silicon Macs, where Modeler's own support is
 **clean-room reimplementation checked as a black box**: Modeler is never inspected, only used to produce the expected
 answer for each stream, and our result must agree with it record by record.
 
-- **Small and self-contained.** The macOS disk image is **19.4 MB** and the Windows download is **18.1 MB**
-  (one **32.8 MB** executable, plus a 16.0 MB command-line tool), against **5.1 GB** for the Modeler 19 installation it replaces on the
+- **Small and self-contained.** The macOS disk image is **19.5 MB** and the Windows download is **18.2 MB**
+  (one **32.9 MB** executable, plus a 16.1 MB command-line tool), against **5.1 GB** for the Modeler 19 installation it replaces on the
   machine the oracles were recorded on (see [Key results](verification.md#key-results)). No Java runtime, no Spark, no database server and no Python are needed to open,
   edit and run streams; Python is only for the optional Python nodes.
 - **Opens Modeler streams.** Decodes `.str` files (a ZIP container holding Fast Infoset XML) without Modeler

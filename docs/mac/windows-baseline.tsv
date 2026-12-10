@@ -1274,6 +1274,16 @@ sources	xml_record_path	match	0/0 terminal inputs match Modeler
 sources	xml_repeated_elements	match	0/0 terminal inputs match Modeler
 sources	xml_text_whitespace	match	0/0 terminal inputs match Modeler
 sources	xml_xsd	match	0/0 terminal inputs match Modeler
+stream_gaps	analysis_performance	match	1/1 terminal inputs match Modeler
+stream_gaps	analysis_performance_all	match	1/1 terminal inputs match Modeler
+stream_gaps	analysis_performance_partition	match	1/1 terminal inputs match Modeler
+stream_gaps	bin_custom_tile	match	1/1 terminal inputs match Modeler
+stream_gaps	bin_custom_tile_after_quartile	match	1/1 terminal inputs match Modeler
+stream_gaps	bin_custom_tile_prefix	match	1/1 terminal inputs match Modeler
+stream_gaps	derive_set_default_undef	match	1/1 terminal inputs match Modeler
+stream_gaps	evaluation_roc	match	1/1 terminal inputs match Modeler
+stream_gaps	evaluation_roc_partition	match	1/1 terminal inputs match Modeler
+stream_gaps	evaluation_roc_two_models	match	1/1 terminal inputs match Modeler
 team	cluster_analysis	match	7/7 terminal inputs match Modeler
 team	decision_trees_heart	known-gap	1/4 terminal inputs match Modeler: Team stream: unseeded Balance duplicates records; Select 206 vs Modeler 210
 team	linear_regression	match	3/3 terminal inputs match Modeler
