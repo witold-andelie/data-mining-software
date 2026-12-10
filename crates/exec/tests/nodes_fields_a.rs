@@ -906,6 +906,7 @@ fn bin_rejects_settings_and_non_numeric_fields() {
             bin_fields(&["x"]),
             p("binningMethod", "equalFreq"),
             p("useBinTileN", "true"),
+            p("binTileN", "0"),
         ],
         vec![
             bin_fields(&["x"]),
@@ -938,6 +939,32 @@ fn bin_rejects_settings_and_non_numeric_fields() {
         column_table("name", Storage::String, vec![Value::string("a")]),
     );
     assert!(matches!(text, Err(OperatorError::Data(_))));
+}
+
+#[test]
+fn bin_custom_tile_follows_the_standard_ones() {
+    let out = run(
+        binning::build,
+        vec![
+            bin_fields(&["x"]),
+            p("binningMethod", "equalFreq"),
+            p("binTile4", "true"),
+            p("binTile10", "false"),
+            p("useBinTileN", "true"),
+            p("binTileN", "3"),
+        ],
+        column_table(
+            "x",
+            Storage::Integer,
+            (1..=12).map(Value::Integer).collect(),
+        ),
+    )
+    .unwrap();
+    assert_eq!(names(&out), vec!["x", "x_TILE4", "x_TILEN"]);
+    assert_eq!(
+        ints(&col(&out, "x_TILEN")),
+        [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3].map(Some).to_vec()
+    );
 }
 
 #[test]

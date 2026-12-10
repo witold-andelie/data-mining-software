@@ -319,6 +319,7 @@ pub fn collect_oracle_cases(types: &[&str]) -> Vec<OracleCase> {
         // Not strict until the outputs_more cases are implemented.
         ("outputs_more", false),
         ("team", false),
+        ("stream_gaps", true),
     ] {
         let dir = repo_root().join("oracle").join(label);
         let Ok(entries) = std::fs::read_dir(&dir) else {

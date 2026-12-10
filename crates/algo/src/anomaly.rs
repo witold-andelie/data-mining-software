@@ -284,7 +284,7 @@ pub fn train(
         numeric_labels: true,
         name: settings.name.clone(),
     };
-    let merged = twostep::cluster(records.clone(), &deltas, parameters, &clustering)?;
+    let (merged, _) = twostep::cluster(records.clone(), &deltas, parameters, &clustering)?;
     // The peer groups are the training records nearest to each merged cluster.
     let mut centers = merged;
     let mut assignment: Vec<usize> = Vec::new();
@@ -503,6 +503,7 @@ fn model(
             clusters,
             missing_weights: Vec::new(),
             anomaly_cutoff: None,
+            approximate: false,
         }),
     }
 }

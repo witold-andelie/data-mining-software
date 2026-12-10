@@ -791,3 +791,68 @@ fn tsne_is_a_scatter_coloured_by_its_colour_field() {
     let plain = document(&["tSNE-1", "tSNE-2"], &[&["0", "1"], &["2", "3"]]);
     assert_eq!(chart_for("tsne", None, &plain).unwrap().series.len(), 1);
 }
+
+#[test]
+fn roc_draws_each_model_without_the_closing_row() {
+    let doc = document(
+        &["nTileColumnName", "$R-y", "$L-y"],
+        &[
+            &["0.0", "0.0", "0.0"],
+            &["0.0", "0.5", ""],
+            &["0.5", "", "0.75"],
+            &["1.0", "1.0", "1.0"],
+            &["0.0", "0.0", "0.0"],
+        ],
+    );
+    let s = settings("<chartType>roc</chartType>");
+    let chart = chart_for("evaluation", Some(&s), &doc).unwrap();
+    assert_eq!(chart.kind, ChartKind::Lines);
+    assert_eq!(chart.x_label, Label::FalsePositiveRate);
+    assert_eq!(chart.y_label, Label::TruePositiveRate);
+    assert_eq!(chart.series.len(), 3);
+    assert_eq!(chart.series[0].points, [[0.0, 0.0], [0.0, 0.5], [1.0, 1.0]]);
+    assert_eq!(
+        chart.series[1].points,
+        [[0.0, 0.0], [0.5, 0.75], [1.0, 1.0]]
+    );
+    assert!(chart.series[2].baseline);
+}
+
+#[test]
+fn boxplot_has_a_box_per_category_and_the_outliers() {
+    let mut doc = document(
+        &["score", "group"],
+        &[
+            &["5", "a"],
+            &["4", "a"],
+            &["6", "a"],
+            &["8", "a"],
+            &["2", "a"],
+            &["50", "b"],
+            &["40", "b"],
+            &["60", "b"],
+            &["80", "b"],
+            &["20", "b"],
+            &["99", "a"],
+        ],
+    );
+    doc.title = "Boxplot".into();
+    let chart = chart_for("graphboard", None, &doc).unwrap();
+    assert_eq!(chart.kind, ChartKind::Boxes);
+    assert_eq!(chart.boxes().len(), 2);
+    let spread = &chart.boxes()[0].spread;
+    assert_eq!(
+        (
+            spread.lower_whisker,
+            spread.quartile1,
+            spread.median,
+            spread.quartile3,
+            spread.upper_whisker
+        ),
+        (2.0, 4.0, 5.0, 6.0, 8.0)
+    );
+    assert_eq!(chart.series[1].points, [[0.0, 99.0]]);
+    assert_eq!(chart.categories.len(), 2);
+    doc.title = "Bar".into();
+    assert!(chart_for("graphboard", None, &doc).is_none());
+}

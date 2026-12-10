@@ -444,6 +444,9 @@ pub struct ClusteringModel {
     /// Anomaly Detection: the anomaly index above which a record is an anomaly. Modeler keeps it
     /// outside the PMML (the nugget's `model/cutoffValue`), so parsing leaves it `None`.
     pub anomaly_cutoff: Option<f64>,
+    /// Set by a trainer whose result is known to differ from Modeler's (TwoStep after CF-tree
+    /// rebuilds). Not part of the PMML, so parsing leaves it `false`.
+    pub approximate: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

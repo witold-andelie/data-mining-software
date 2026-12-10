@@ -534,6 +534,48 @@ fn validate_analytic_settings(
     }
 }
 
+/// Whether two distribution-based clustering models have the same fields and number of clusters
+/// and summarise the same training records: however records are grouped, their count and each
+/// field's sum, sum of squares and category counts add up to the same totals.
+fn same_records(a: &dms_pmml::ClusteringModel, b: &dms_pmml::ClusteringModel) -> bool {
+    let names = |m: &dms_pmml::ClusteringModel| -> Vec<(String, bool)> {
+        m.fields
+            .iter()
+            .map(|f| (f.field.clone(), f.is_center_field))
+            .collect()
+    };
+    let totals = |m: &dms_pmml::ClusteringModel| -> Vec<f64> {
+        let centers = m.fields.iter().filter(|f| f.is_center_field).count();
+        let mut totals = vec![0.0; 1 + 2 * centers];
+        let mut categories = std::collections::BTreeMap::<(&str, usize), f64>::new();
+        for cluster in &m.clusters {
+            let n = cluster.size.unwrap_or(f64::NAN);
+            let moments = cluster.center.iter().zip(&cluster.variances);
+            let added = std::iter::once(n).chain(moments.flat_map(|(mean, variance)| {
+                [n * mean, (n - 1.0).max(0.0) * variance + n * mean * mean]
+            }));
+            for (total, value) in totals.iter_mut().zip(added) {
+                *total += value;
+            }
+            for (field, counts) in &cluster.category_counts {
+                for (k, count) in counts.iter().enumerate() {
+                    *categories.entry((field, k)).or_default() += count;
+                }
+            }
+        }
+        totals.extend(categories.into_values());
+        totals
+    };
+    let (ours, theirs) = (totals(a), totals(b));
+    a.clusters.len() == b.clusters.len()
+        && names(a) == names(b)
+        && ours.len() == theirs.len()
+        && ours
+            .iter()
+            .zip(&theirs)
+            .all(|(x, y)| (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1.0))
+}
+
 /// A value of the nugget's `buildSettings/propertySetting` list (the build node's settings).
 fn build_setting(s: Option<&dms_strfmt::fastinfoset::Element>, name: &str) -> Option<String> {
     settings::children(s, "buildSettings", "propertySetting")
@@ -564,6 +606,23 @@ impl Operator for Apply {
 }
 
 impl Apply {
+    /// Whether `fresh` is approximate (TwoStep after CF-tree rebuilds) and the nugget saved
+    /// Modeler's model of the same records with as many clusters.
+    fn saved_model_is_exact(&self, fresh: &Pmml, context: &ExecContext) -> bool {
+        let dms_pmml::Model::Clustering(fresh) = &fresh.model else {
+            return false;
+        };
+        fresh.approximate
+            && self
+                .saved_model_xml(context)
+                .ok()
+                .and_then(|xml| Pmml::parse(&xml).ok())
+                .is_some_and(|saved| {
+                    matches!(&saved.model, dms_pmml::Model::Clustering(saved)
+                        if same_records(fresh, saved))
+                })
+    }
+
     fn saved_model_xml(&self, context: &ExecContext) -> Result<String, OperatorError> {
         let member = self.pmml_member.as_deref().ok_or_else(|| {
             OperatorError::Settings(
@@ -675,6 +734,9 @@ impl Apply {
         let input = inputs
             .first()
             .ok_or_else(|| OperatorError::Inputs("a model nugget needs one input".into()))?;
+        // The build node's model replaces the saved one, unless it is only an approximation of
+        // what the saved one already holds exactly.
+        let model = model.filter(|fresh| !self.saved_model_is_exact(fresh, context));
         let (pmml, valid_intervals) = match model {
             Some(model) => (model, Vec::new()),
             None => {

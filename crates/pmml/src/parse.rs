@@ -1275,6 +1275,7 @@ fn parse_clustering_model(node: roxmltree::Node<'_, '_>) -> Result<ClusteringMod
         clusters,
         missing_weights,
         anomaly_cutoff: None,
+        approximate: false,
     })
 }
 

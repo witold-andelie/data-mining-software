@@ -11,7 +11,8 @@ pub(crate) use build::settings_are_bounded;
 use crate::i18n::{tr, tr_fmt};
 use egui::{Color32, Ui};
 use egui_plot::{
-    AxisHints, Bar, BarChart, GridInput, GridMark, Legend, Line, LineStyle, Plot, Points,
+    AxisHints, Bar, BarChart, BoxElem, BoxPlot, BoxSpread, GridInput, GridMark, Legend, Line,
+    LineStyle, Plot, Points,
 };
 
 pub const MAX_POINTS: usize = 100_000;
@@ -35,6 +36,9 @@ pub enum Label {
     Response,
     Profit,
     Roi,
+    FalsePositiveRate,
+    TruePositiveRate,
+    Outliers,
     Baseline,
     Other,
 }
@@ -54,6 +58,9 @@ impl Label {
             Self::Response => tr("Response (%)"),
             Self::Profit => tr("Profit"),
             Self::Roi => tr("ROI (%)"),
+            Self::FalsePositiveRate => tr("FP Rate (1 - Specificity)"),
+            Self::TruePositiveRate => tr("TP Rate (Sensitivity)"),
+            Self::Outliers => tr("Outliers"),
             Self::Baseline => tr("Baseline"),
             Self::Other => tr("Other"),
         }
@@ -68,6 +75,10 @@ pub enum ChartKind {
     },
     Scatter,
     Lines,
+    /// A box per category: the first series holds five points (x, value) for each, in the order
+    /// median, lower quartile, upper quartile, upper whisker, lower whisker. Later series are
+    /// outlier points.
+    Boxes,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +118,7 @@ impl Chart {
             "multiplot" => tr("Multiplot"),
             "time_plot" => tr("Time Plot"),
             "evaluation" => tr("Evaluation"),
+            "graphboard" => tr("Boxplot"),
             "collection" => tr("Collection"),
             _ => return String::new(),
         };
@@ -169,6 +181,34 @@ impl Chart {
                         )
                     })
                     .collect()
+            })
+            .collect()
+    }
+
+    /// The boxes of a box plot, one per category.
+    pub fn boxes(&self) -> Vec<BoxElem> {
+        let Some(series) = self.series.first() else {
+            return Vec::new();
+        };
+        if self.kind != ChartKind::Boxes {
+            return Vec::new();
+        }
+        series
+            .points
+            .chunks_exact(5)
+            .filter_map(|five| {
+                let &[[x, median], [_, q1], [_, q3], [_, upper], [_, lower]] = five else {
+                    return None;
+                };
+                let name = self
+                    .category_at(x)
+                    .map_or_else(String::new, |l| l.display().to_string());
+                Some(
+                    BoxElem::new(x, BoxSpread::new(lower, q1, median, q3, upper))
+                        .box_width(0.5)
+                        .whisker_width(0.3)
+                        .name(name),
+                )
             })
             .collect()
     }
@@ -322,6 +362,17 @@ pub fn show_chart(ui: &mut Ui, chart: &Chart, id: impl egui::AsIdSalt) {
                     );
                 }
                 ChartKind::Scatter => {
+                    plot_ui.points(
+                        Points::new(name, series.points.clone())
+                            .id(index)
+                            .color(color)
+                            .radius(2.5),
+                    );
+                }
+                ChartKind::Boxes if index == 0 => {
+                    plot_ui.box_plot(BoxPlot::new(name, chart.boxes()).id(index).color(color));
+                }
+                ChartKind::Boxes => {
                     plot_ui.points(
                         Points::new(name, series.points.clone())
                             .id(index)

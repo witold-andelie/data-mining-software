@@ -422,6 +422,7 @@ pub fn train(
             // what its nugget uses.
             missing_weights: Vec::new(),
             anomaly_cutoff: None,
+            approximate: false,
         }),
     })
 }

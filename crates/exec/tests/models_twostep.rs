@@ -173,3 +173,58 @@ fn twostep_build_nodes_find_modelers_clusters() {
     }
     assert!(failures.is_empty(), "cases that differ: {failures:?}");
 }
+
+/// The team's `cluster_analysis` stream needs CF-tree rebuilds (see the `dms_algo::twostep`
+/// module docs). The trained model has Modeler's four clusters of 187, 141, 153 and 369 records,
+/// and the records downstream are scored as Modeler scores them.
+#[test]
+fn twostep_rebuilds_the_tree_for_the_team_stream() {
+    let root = support::repo_root();
+    let path = root.join("corpus/team/cluster_analysis.str");
+    let bytes = std::fs::read(&path).unwrap();
+    let archive = dms_strfmt::container::read_archive(&bytes, &ArchiveLimits::default()).unwrap();
+    let stream = Stream::from_document(&archive.document).unwrap();
+    let context = ExecContext {
+        files: FileResolver {
+            data_dirs: vec![root.join("corpus/team")],
+        },
+        attachments: Arc::new(
+            archive
+                .attachments
+                .into_iter()
+                .map(|a| (a.name, Arc::from(a.bytes)))
+                .collect(),
+        ),
+        stream_properties: stream.properties.clone().map(Arc::new),
+        decimal_places: Some(15),
+        ..ExecContext::default()
+    };
+    let uid = "id1K2WUYTIL93";
+    let merge = "id2I8WD26HL2R";
+    let results = Plan::new(&stream).evaluate(&[uid, merge], &context);
+    let Some(Ok(NodeOutput::Data(scored))) = results.get(merge) else {
+        panic!("{:?}", results.get(merge));
+    };
+    let column = scored
+        .model()
+        .fields()
+        .iter()
+        .position(|f| f.name == "$T-TwoStep")
+        .unwrap();
+    let scores = ["cluster-1", "cluster-2", "cluster-3", "cluster-4"].map(|name| {
+        scored
+            .rows()
+            .iter()
+            .filter(|row| row[column].to_string() == name)
+            .count()
+    });
+    assert_eq!(scores, [195, 153, 174, 328]);
+    let Some(Ok(NodeOutput::Model(trained))) = results.get(uid) else {
+        panic!("{:?}", results.get(uid));
+    };
+    let dms_pmml::Model::Clustering(model) = &trained.model else {
+        panic!("not a clustering model");
+    };
+    let sizes: Vec<f64> = model.clusters.iter().filter_map(|c| c.size).collect();
+    assert_eq!(sizes, [187.0, 141.0, 153.0, 369.0]);
+}

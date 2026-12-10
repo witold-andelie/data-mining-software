@@ -14,8 +14,11 @@
 //! - Tiles (`equalFreq`): `binTile4`, `binTile5`, `binTile10` (default true), `binTile20`,
 //!   `binTile100`, `binTileExtensionName` (default `_TILE`), `binTileExtensionPosition`,
 //!   `tilingMethod` (`count`; `sum` is rejected), `tiedValuesMethod` (`high` = add ties to the
-//!   next bin, `low` = keep them in the current bin; `random` is rejected). `useBinTileN` true
-//!   is rejected. The new name is the extension plus the tile count: `x` + `_TILE` + `4`.
+//!   next bin, `low` = keep them in the current bin; `random` is rejected). The new name is the
+//!   extension plus the tile count: `x` + `_TILE` + `4`.
+//! - Custom tiles: `useBinTileN`, `binTileN` (default 8), `binTileNExtensionName` (default
+//!   `_TILEN`), `binTileNExtensionPosition`. Same cuts as the other tiles; the new name is the
+//!   extension alone (`x_TILEN`), without the count. It follows the standard tile columns.
 //! - Ranks (`rank`): `binByRank`, `binByFractionalRank`, `binByPcFractionalRank` (each default
 //!   true), `binRankExtensionName` (`_RANK`), `binFrRankExtensionName` (`_F_RANK`),
 //!   `binPcRankExtensionName` (`_P_RANK`), `binRankExtensionPositions`, `reverseRank`.
@@ -95,8 +98,12 @@ enum FixedBy {
 }
 
 struct Tiles {
-    counts: Vec<u32>,
+    columns: Vec<Tile>,
     ties_next: bool,
+}
+
+struct Tile {
+    count: u32,
     extension: String,
     prefix: bool,
 }
@@ -191,7 +198,7 @@ fn parse_fixed(settings_element: Option<&Element>) -> Result<Fixed, OperatorErro
             FixedBy::Width(width)
         }
         Some("count") => {
-            let count = settings::integer(settings_element, "fixedBinCount")?.unwrap_or(10);
+            let count = settings::integer(settings_element, "fixedBinCount")?.unwrap_or(8);
             let count = u32::try_from(count).map_err(|_| {
                 OperatorError::Settings(
                     "fixedBinCount: the number of bins must be at least 1".into(),
@@ -218,11 +225,6 @@ fn parse_fixed(settings_element: Option<&Element>) -> Result<Fixed, OperatorErro
 }
 
 fn parse_tiles(settings_element: Option<&Element>) -> Result<Tiles, OperatorError> {
-    if settings::flag(settings_element, "useBinTileN")?.unwrap_or(false) {
-        return Err(OperatorError::Settings(
-            "useBinTileN: custom tiles are not supported yet".into(),
-        ));
-    }
     match settings::text(settings_element, "tilingMethod")
         .as_deref()
         .map(str::trim)
@@ -256,23 +258,38 @@ fn parse_tiles(settings_element: Option<&Element>) -> Result<Tiles, OperatorErro
             )));
         }
     };
-    let mut counts = Vec::new();
+    let stem = extension(settings_element, "binTileExtensionName", "_TILE");
+    let stem_prefix = prefix(settings_element, "binTileExtensionPosition")?;
+    let mut columns = Vec::new();
     for (count, name, default) in TILES {
         if settings::flag(settings_element, name)?.unwrap_or(default) {
-            counts.push(count);
+            columns.push(Tile {
+                count,
+                extension: format!("{stem}{count}"),
+                prefix: stem_prefix,
+            });
         }
     }
-    if counts.is_empty() {
+    if settings::flag(settings_element, "useBinTileN")?.unwrap_or(false) {
+        let count = settings::integer(settings_element, "binTileN")?.unwrap_or(8);
+        let count = u32::try_from(count)
+            .ok()
+            .filter(|count| *count > 0)
+            .ok_or_else(|| {
+                OperatorError::Settings("binTileN: the number of tiles must be at least 1".into())
+            })?;
+        columns.push(Tile {
+            count,
+            extension: extension(settings_element, "binTileNExtensionName", "_TILEN"),
+            prefix: prefix(settings_element, "binTileNExtensionPosition")?,
+        });
+    }
+    if columns.is_empty() {
         return Err(OperatorError::Settings(
             "equalFreq: no tile is selected".into(),
         ));
     }
-    Ok(Tiles {
-        counts,
-        ties_next,
-        extension: extension(settings_element, "binTileExtensionName", "_TILE"),
-        prefix: prefix(settings_element, "binTileExtensionPosition")?,
-    })
+    Ok(Tiles { columns, ties_next })
 }
 
 fn parse_rank(settings_element: Option<&Element>) -> Result<Rank, OperatorError> {
@@ -472,13 +489,12 @@ fn bounded_bin(raw: f64) -> i64 {
 impl Tiles {
     fn columns(&self, field: &str, values: &[Option<f64>]) -> Vec<Column> {
         let numbers = present(values);
-        self.counts
+        self.columns
             .iter()
-            .map(|count| {
-                let bins = tile_bins(&numbers, *count, self.ties_next);
+            .map(|tile| {
+                let bins = tile_bins(&numbers, tile.count, self.ties_next);
                 let assigned = assign(values, &bins, Value::Integer);
-                let extension = format!("{}{count}", self.extension);
-                ordinal(extended_name(field, &extension, self.prefix), assigned)
+                ordinal(extended_name(field, &tile.extension, tile.prefix), assigned)
             })
             .collect()
     }

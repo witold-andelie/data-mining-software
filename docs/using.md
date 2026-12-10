@@ -10,8 +10,8 @@ right and the **results** panel at the bottom; each can be hidden from the toolb
 **Building a stream.** Drag a node from the palette onto the canvas, or double-click it there (nodes not implemented
 yet are greyed out, with the reason as a tooltip). Connect two nodes by dragging from the small circle on a node's right
 edge, by holding Option (Alt on Windows) and dragging from the node, or by right-clicking and choosing **Connect From
-Here**. Drag on empty canvas to box-select, hold Space and drag to pan, delete a connection by clicking it and pressing
-Delete, and rename a node with Return (F2 on Windows).
+Here**. Drag on empty canvas to move the view (the mouse wheel scrolls it too), hold Shift and drag to box-select,
+delete a connection by clicking it and pressing Delete, and rename a node with Return (F2 on Windows).
 
 **Editing settings.** Double-click a node to open its settings in a floating window with **Run** and **Close**; the
 properties panel shows the same form. Forms are generated from each node's settings schema (checkboxes, ranges,

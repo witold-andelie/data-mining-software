@@ -74,7 +74,8 @@
 //! GAP: a category with no present y throws Modeler's own internal error
 //!   (`box_empty_category` was not recorded). Maps except one coordinate map
 //!   (`map_coordinate_slots`: raw latitude then longitude), 3-D types, overlays,
-//!   transparency, templates, an axis summary other than `MEAN`, and raw graphs past
+//!   transparency, templates other than the box plot (`graphTemplateName`, whose fields come
+//!   from `visXml`), an axis summary other than `MEAN`, and raw graphs past
 //!   `graphLargeDatasetReadThreshold` (default 2000; Modeler samples them:
 //!   `scatter_large_2500` stays a GAP since the sample is random) are rejected. So are
 //!   graph types and field slots the cases do not use (pie or bar on x/y, heatmap on
@@ -131,7 +132,6 @@ const ALWAYS_EMPTY: &[&str] = &[
     "graphMapFile",
     "graphMapLayer",
     "graphMapAttribute",
-    "graphTemplateName",
     "graphOverlayFunction",
     "graphReferenceMapFile",
     "graphReferenceMapLayer",
@@ -511,11 +511,65 @@ fn build_kind(graph_type: &str, slots: &mut Slots) -> Result<Kind, OperatorError
 pub fn build(node: &StreamNode) -> Result<Box<dyn Operator>, OperatorError> {
     let s = node.settings.as_ref();
     let threshold = reject_common(s)?;
+    if let Some(template) = named(s, "graphTemplateName") {
+        let kind = template_kind(s, &template)?;
+        return Ok(Box::new(Graphboard { kind, threshold }));
+    }
     let graph_type = named(s, "graphType")
         .ok_or_else(|| OperatorError::Settings("Graphboard: no graph type (graphType)".into()))?;
     let mut slots = read_slots(s);
     let kind = build_kind(&graph_type, &mut slots)?;
     Ok(Box::new(Graphboard { kind, threshold }))
+}
+
+/// A graph picked in the template chooser (`graphTemplateName`): its fields are in the saved
+/// visualization (`visXml`), not in the field slots, and `graphType` is left over. Only the box
+/// plot of one numeric field by one category has an oracle.
+fn template_kind(
+    s: Option<&dms_strfmt::fastinfoset::Element>,
+    template: &str,
+) -> Result<Kind, OperatorError> {
+    if template != "Boxplot" {
+        return Err(gap(&format!(
+            "Graphboard template {template:?} is not supported"
+        )));
+    }
+    let unreadable =
+        || gap("Graphboard Boxplot template with anything but one x and one y is not supported");
+    let xml = settings::text(s, "visXml").ok_or_else(unreadable)?;
+    let document = roxmltree::Document::parse(&xml).map_err(|_| unreadable())?;
+    let elements = |name: &'static str| {
+        document
+            .descendants()
+            .filter(move |node| node.tag_name().name() == name)
+    };
+    if elements("facet").next().is_some() {
+        return Err(unreadable());
+    }
+    let schema = elements("schema").next().ok_or_else(unreadable)?;
+    // `tukeyStatistic` is the box itself; anything else besides x and y (a colour, say) would
+    // change the data.
+    let slots = schema
+        .children()
+        .filter(|node| node.is_element() && node.tag_name().name() != "tukeyStatistic")
+        .count();
+    if slots != 2 {
+        return Err(unreadable());
+    }
+    let field = |axis: &str| {
+        let variable = schema
+            .children()
+            .find(|node| node.tag_name().name() == axis)?
+            .attribute("variable")?;
+        elements("sourceVariable")
+            .find(|node| node.attribute("id") == Some(variable))?
+            .attribute("sourceName")
+            .map(str::to_string)
+    };
+    Ok(Kind::Box {
+        category: field("x").ok_or_else(unreadable)?,
+        scale: field("y").ok_or_else(unreadable)?,
+    })
 }
 
 fn label_of(kind: &Kind) -> &'static str {

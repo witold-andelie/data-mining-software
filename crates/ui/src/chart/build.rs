@@ -169,6 +169,7 @@ pub fn chart_for(node_type: &str, s: Settings<'_>, document: &Document) -> Optio
             | "evaluation"
             | "collection"
             | "tsne"
+            | "graphboard"
     ) {
         return None;
     }
@@ -201,6 +202,8 @@ pub fn chart_for(node_type: &str, s: Settings<'_>, document: &Document) -> Optio
         "plot" | "multiplot" | "time_plot" => lines(node_type, s, document, table),
         "tsne" => tsne(s, document, table),
         "evaluation" => evaluation(s, document, table),
+        // Only the box plot is drawn; other Graphboard graphs stay data.
+        "graphboard" if document.title == "Boxplot" => boxplot(s, document, table),
         _ => None,
     }?;
     result.node_type = node_type.to_string();
@@ -208,6 +211,12 @@ pub fn chart_for(node_type: &str, s: Settings<'_>, document: &Document) -> Optio
         && field(s, "graphColorField").is_some()
         && flag(s, "graphNormalizeData", false)?;
     if node_type == "evaluation" {
+        result.title_field = if result.y_label == Label::TruePositiveRate {
+            Label::Text("ROC".to_string())
+        } else {
+            result.y_label.clone()
+        };
+    } else if node_type == "graphboard" {
         result.title_field = result.y_label.clone();
     } else if node_type == "time_plot" {
         result.title_field = if result.series.len() == 1 {
@@ -692,6 +701,9 @@ fn evaluation(s: Settings<'_>, doc: &Document, table: &DocumentTable) -> Option<
     if table.header.first()? != "nTileColumnName" || table.header.len() > MAX_SERIES {
         return None;
     }
+    if field(s, "chartType").as_deref() == Some("roc") {
+        return roc(s, doc, table);
+    }
     let tiles: f64 = match field(s, "plotNTiles").as_deref().unwrap_or("percentiles") {
         "percentiles" => 100.0,
         "quartiles" => 4.0,
@@ -753,4 +765,123 @@ fn evaluation(s: Settings<'_>, doc: &Document, table: &DocumentTable) -> Option<
         baseline: true,
     });
     chart(ChartKind::Lines, doc, s, Label::NTile, y_label, out)
+}
+
+/// ROC: one curve per model column. The table ends with a row of zeros that closes the shape in
+/// Modeler's chart and is not part of any curve; a last column that is not a model is the
+/// partition, and each partition then has its own curves.
+fn roc(s: Settings<'_>, doc: &Document, table: &DocumentTable) -> Option<Chart> {
+    let (_, rows) = table.rows.split_last()?;
+    let partition = (table.header.len() > 2 && !table.header.last()?.starts_with('$'))
+        .then(|| table.header.len() - 1);
+    let mut groups: Vec<Option<&String>> = Vec::new();
+    match partition {
+        None => groups.push(None),
+        Some(at) => {
+            for row in rows {
+                let value = Some(row.get(at)?);
+                if !groups.contains(&value) {
+                    if groups.len() >= MAX_SERIES {
+                        return None;
+                    }
+                    groups.push(value);
+                }
+            }
+        }
+    }
+    let models = partition.unwrap_or(table.header.len());
+    let mut out = Vec::new();
+    for y in 1..models {
+        for group in &groups {
+            let model = table.header.get(y)?;
+            let name = match group {
+                Some(value) => format!("{model} ({value})"),
+                None => model.clone(),
+            };
+            out.push(sample(
+                rows.iter()
+                    .filter(|r| {
+                        group.is_none_or(|value| partition.and_then(|at| r.get(at)) == Some(value))
+                    })
+                    .filter_map(|r| Some([cell(r, 0)?, cell(r, y)?])),
+                Label::Text(name),
+            ));
+            if out.len() >= MAX_SERIES {
+                return None;
+            }
+        }
+    }
+    if out.iter().all(|series| series.points.is_empty()) {
+        return None;
+    }
+    out.push(Series {
+        name: Label::Baseline,
+        total_points: 2,
+        points: vec![[0.0, 0.0], [1.0, 1.0]],
+        baseline: true,
+    });
+    chart(
+        ChartKind::Lines,
+        doc,
+        s,
+        Label::FalsePositiveRate,
+        Label::TruePositiveRate,
+        out,
+    )
+}
+
+/// The Graphboard box plot (`nodes::graphboard`): columns are the scale and the category; each
+/// category has five rows (median, quartiles, whiskers), then every outlier follows.
+fn boxplot(s: Settings<'_>, doc: &Document, table: &DocumentTable) -> Option<Chart> {
+    if table.header.len() != 2 {
+        return None;
+    }
+    let mut names: Vec<&String> = Vec::new();
+    for row in &table.rows {
+        let name = row.get(1)?;
+        if !names.contains(&name) {
+            if names.len() >= MAX_CATEGORIES {
+                return None;
+            }
+            names.push(name);
+        }
+    }
+    let (summaries, outliers) = table.rows.split_at_checked(names.len().checked_mul(5)?)?;
+    let mut boxes = Vec::with_capacity(summaries.len());
+    for (x, (five, name)) in summaries.chunks_exact(5).zip(&names).enumerate() {
+        for row in five {
+            if row.get(1)? != *name {
+                return None;
+            }
+            boxes.push([x as f64, cell(row, 0)?]);
+        }
+    }
+    let mut out = vec![Series {
+        name: Label::Text(table.header.first()?.clone()),
+        total_points: boxes.len(),
+        points: boxes,
+        baseline: false,
+    }];
+    if !outliers.is_empty() {
+        out.push(sample(
+            outliers.iter().filter_map(|r| {
+                let x = names.iter().position(|name| Some(*name) == r.get(1))?;
+                Some([x as f64, cell(r, 0)?])
+            }),
+            Label::Outliers,
+        ));
+    }
+    let mut result = chart(
+        ChartKind::Boxes,
+        doc,
+        s,
+        Label::Text(table.header.get(1)?.clone()),
+        Label::Text(table.header.first()?.clone()),
+        out,
+    )?;
+    result.categories = names
+        .into_iter()
+        .map(|name| Label::Text(name.clone()))
+        .collect();
+    Some(result)
 }

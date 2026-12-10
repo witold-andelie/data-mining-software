@@ -1180,7 +1180,7 @@ fn radial_basis(
         clusters: units,
         ..Default::default()
     };
-    let clusters = crate::twostep::cluster(records, &deltas, parameters, &clustering)?;
+    let (clusters, _) = crate::twostep::cluster(records, &deltas, parameters, &clustering)?;
     // Step 2: centers and widths per cluster, in the encoded input order.
     let p = encoded.inputs.iter().map(Column::width).sum::<usize>();
     let overlap = 1.0 + 0.1 * p as f64;

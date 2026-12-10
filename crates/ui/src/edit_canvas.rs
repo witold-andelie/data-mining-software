@@ -16,11 +16,27 @@ pub enum Action {
 }
 
 enum Gesture {
-    Move { start: Pos2, targets: Vec<String> },
-    Connect { from: usize },
-    Box { start: Pos2, base: Vec<String> },
-    Pan { last: Pos2 },
+    Move {
+        start: Pos2,
+        targets: Vec<String>,
+    },
+    Connect {
+        from: usize,
+    },
+    Box {
+        start: Pos2,
+        base: Vec<String>,
+    },
+    /// `start` is set for a drag that began on empty canvas: released without moving, it was a
+    /// click, which clears the selection.
+    Pan {
+        last: Pos2,
+        start: Option<Pos2>,
+    },
 }
+
+/// A press that moves less than this many points is a click, not a drag.
+const CLICK_SLOP: f32 = 4.0;
 
 pub struct Rename {
     pub uid: String,
@@ -473,7 +489,7 @@ pub fn show(
                 }
             }
         } else if space {
-            editor.gesture = pointer.map(|last| Gesture::Pan { last });
+            editor.gesture = pointer.map(|last| Gesture::Pan { last, start: None });
         } else if let Some(from) = port.or(hovered.filter(|_| alt)) {
             editor.selected_link = None;
             editor.gesture = Some(Gesture::Connect { from });
@@ -497,23 +513,27 @@ pub fn show(
         } else if let Some(link) = &hit_link {
             editor.selected_link = Some(link.clone());
             actions.push(Action::Command("edit.select", vec![Arg::Nodes(vec![])]));
-        } else {
+        } else if shift {
             editor.selected_link = None;
             editor.gesture = pointer.map(|start| Gesture::Box {
                 start,
-                base: if shift { selection.to_vec() } else { vec![] },
+                base: selection.to_vec(),
             });
-            if !shift {
-                actions.push(Action::Command("edit.select", vec![Arg::Nodes(vec![])]));
-            }
+        } else {
+            editor.selected_link = None;
+            editor.gesture = pointer.map(|last| Gesture::Pan {
+                last,
+                start: Some(last),
+            });
         }
     } else if pressed && !inside && editor.rename.is_none() {
         editor.focused = false;
     }
-    if let (Some(Gesture::Pan { last }), Some(p)) = (&mut editor.gesture, pointer) {
+    if let (Some(Gesture::Pan { last, .. }), Some(p)) = (&mut editor.gesture, pointer) {
         let delta = p - *last;
         view.pan = [view.pan[0] + delta.x, view.pan[1] + delta.y];
         *last = p;
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
     if let (Some(Gesture::Box { start, .. }), Some(p)) = (&editor.gesture, pointer) {
         painter.rect_stroke(
@@ -624,6 +644,14 @@ pub fn show(
                         .map(|n| n.uid.clone()),
                 );
                 actions.push(Action::Command("edit.select", vec![Arg::Nodes(base)]));
+            }
+            (
+                Gesture::Pan {
+                    start: Some(start), ..
+                },
+                Some(p),
+            ) if start.distance(p) < CLICK_SLOP => {
+                actions.push(Action::Command("edit.select", vec![Arg::Nodes(vec![])]));
             }
             _ => {}
         }

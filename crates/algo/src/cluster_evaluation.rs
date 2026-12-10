@@ -647,6 +647,7 @@ mod tests {
                 clusters,
                 missing_weights: vec![1.0, 1.0],
                 anomaly_cutoff: None,
+                approximate: false,
             }),
         }
     }

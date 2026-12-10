@@ -145,7 +145,8 @@ fn produce_doc(settings: Vec<Node>, input: Table) -> Result<Arc<Document>, Opera
 fn analysis_rejects_unsupported_settings() {
     assert!(analysis::build(&make_node(vec![p("outputMode", "file")])).is_err());
     assert!(analysis::build(&make_node(vec![p("outputFileType", "pdf")])).is_err());
-    assert!(analysis::build(&make_node(vec![p("appendTagField", "true")])).is_err());
+    // `appendTagField` is the saved name of the performance evaluation table.
+    assert!(analysis::build(&make_node(vec![p("appendTagField", "true")])).is_ok());
     assert!(analysis::build(&make_node(vec![p("analysisUserDefined", "true")])).is_err());
     assert!(analysis::build(&make_node(vec![p("fieldDetectionMethod", "auto")])).is_err());
     assert!(analysis::build(&make_node(vec![p("analysisThreshold", "0")])).is_err());
@@ -348,7 +349,20 @@ fn analysis_name_detection_and_partition_switch() {
             .unwrap()
             .contains("Individual Models")
     );
-    let on = produce_doc(Vec::new(), Table::new(model, rows).unwrap()).unwrap();
+    // The "Individual Models" level appears when a section stands beside the models.
+    let alone = produce_doc(Vec::new(), Table::new(model.clone(), rows.clone()).unwrap()).unwrap();
+    assert!(
+        !alone.tables[0]
+            .title
+            .as_deref()
+            .unwrap()
+            .contains("Individual Models")
+    );
+    let on = produce_doc(
+        vec![p("analysisBinaryEvaluation", "true")],
+        Table::new(model, rows).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         on.tables[0].header,
         vec![

@@ -30,7 +30,7 @@ impl Rng {
 }
 
 /// The categories of field `position` in PMML text form: the declared values of an
-/// instantiated field, otherwise the distinct non-null values in order of appearance; blanks
+/// instantiated field, otherwise the distinct non-null values in ascending order; blanks
 /// (user-missing values) are not categories (`models/cart_surrogates`: `Credit_rating` declares
 /// 0, 1 and the missing 9, the model lists 0 and 1). Empty for continuous fields. A flag lists
 /// its false value first, the order the Type node saves and Modeler's `DataDictionary` uses
@@ -58,16 +58,15 @@ pub fn field_categories(table: &Table, position: usize) -> Vec<String> {
             .collect(),
         _ if field.measurement == Measurement::Continuous => Vec::new(),
         _ => {
-            let mut seen: Vec<String> = Vec::new();
-            for row in table.rows() {
-                if let Some(value) = row.get(position).filter(valid) {
-                    let value = text(value);
-                    if !seen.contains(&value) {
-                        seen.push(value);
-                    }
-                }
-            }
-            seen
+            // Modeler instantiates an unread field before training, which sorts its values.
+            let mut seen: Vec<&Value> = table
+                .rows()
+                .iter()
+                .filter_map(|row| row.get(position).filter(valid))
+                .collect();
+            seen.sort_by(|a, b| a.total_cmp(b));
+            seen.dedup_by(|a, b| a.total_cmp(b).is_eq());
+            seen.into_iter().map(text).collect()
         }
     }
 }

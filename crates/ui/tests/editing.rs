@@ -248,7 +248,10 @@ fn box_select_delete_and_undo_restores_nodes_and_link() {
     let a = h.get_by_label("Alpha").rect();
     let b = h.get_by_label("Beta").rect();
     let area = a.union(b).expand(18.0);
+    h.event(egui::Event::ModifiersChanged(Modifiers::SHIFT));
     drag(&mut h, area.min, area.max);
+    h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
+    h.run();
     assert_eq!(
         h.state()
             .w
@@ -274,6 +277,35 @@ fn box_select_delete_and_undo_restores_nodes_and_link() {
     );
     dispatch(&mut h, "edit.undo");
     assert_eq!(document_text(&h), before);
+}
+
+#[test]
+fn dragging_empty_canvas_pans_and_a_click_there_clears_the_selection() {
+    let mut h = harness(true);
+    h.get_by_label("Alpha").click();
+    h.run();
+    let selected = |h: &Harness<'_, State>| {
+        h.state()
+            .w
+            .session
+            .document_state()
+            .unwrap()
+            .selection
+            .len()
+    };
+    assert_eq!(selected(&h), 1);
+    let alpha = h.get_by_label("Alpha").rect().center();
+    let empty = h.get_by_label("Stream canvas").rect().center() + vec2(0.0, 150.0);
+    drag(&mut h, empty, empty + vec2(60.0, -40.0));
+    let moved = h.get_by_label("Alpha").rect().center() - alpha;
+    assert!(
+        (moved - vec2(60.0, -40.0)).length() < 1.0,
+        "moved {moved:?}"
+    );
+    assert_eq!(selected(&h), 1, "a drag keeps the selection");
+    assert_eq!(h.state().w.session.revision(), 0);
+    drag(&mut h, empty, empty);
+    assert_eq!(selected(&h), 0, "a click clears it");
 }
 
 #[test]

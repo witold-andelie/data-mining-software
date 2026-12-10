@@ -81,6 +81,7 @@ struct AnalysisOp {
     detection: DetectionMethod,
     split_by_partition: bool,
     coincidence: bool,
+    performance: bool,
     confidence: bool,
     /// Percent in `(0, 100]`. The accuracy-above row uses it as a cutoff.
     threshold_pct: f64,
@@ -166,11 +167,6 @@ pub fn build(node: &StreamNode) -> Result<Box<dyn Operator>, OperatorError> {
     let _ = settings::text(s, "analysisUserThen");
     let _ = settings::text(s, "analysisUserElse");
 
-    if settings::flag(s, "appendTagField")?.unwrap_or(false) {
-        return Err(OperatorError::Settings(
-            "Analysis appendTagField is not supported".into(),
-        ));
-    }
     if settings::flag(s, "analysisUserDefined")?.unwrap_or(false) {
         return Err(OperatorError::Settings(
             "Analysis analysisUserDefined is not supported".into(),
@@ -208,6 +204,8 @@ pub fn build(node: &StreamNode) -> Result<Box<dyn Operator>, OperatorError> {
         detection,
         split_by_partition: settings::flag(s, "splitByPartition")?.unwrap_or(true),
         coincidence: settings::flag(s, "analysisCoincidenceMatrix")?.unwrap_or(false),
+        // Scripting name `performance`; the stream saves it as `appendTagField`.
+        performance: settings::flag(s, "appendTagField")?.unwrap_or(false),
         confidence: settings::flag(s, "analysisConfidenceFigures")?.unwrap_or(false),
         threshold_pct,
         improve_accuracy,
@@ -300,11 +298,14 @@ impl Operator for AnalysisOp {
                     })
                 });
             // A breakdown makes the unsplit block "Overall Results" (`analysis_coincidence`).
-            // A partition field, with no breakdown, makes it "Individual Models" (team streams).
+            // A partition field, with no breakdown, makes it "Individual Models" when the report
+            // has a section beside the models: agreement between several, or the evaluation
+            // metrics (team streams; one model without them has no such level,
+            // `stream_gaps/analysis_performance_partition`).
             // Both together is not in the oracle: the breakdown name wins.
             let wrapper = if !breakdown.is_empty() {
                 Some("Overall Results")
-            } else if partitioned {
+            } else if partitioned && (self.binary_evaluation || target.models.len() >= 2) {
                 Some("Individual Models")
             } else {
                 None
@@ -532,6 +533,21 @@ impl AnalysisOp {
             ));
         }
 
+        if self.performance && is_categorical(target_field) {
+            let mut performance_chain = chain.clone();
+            performance_chain.push("Performance Evaluation".to_string());
+            tables.extend(performance_tables(
+                input,
+                target.target_col,
+                target_field,
+                model.pred_col,
+                pred_field,
+                rows,
+                part_col,
+                &performance_chain,
+            ));
+        }
+
         if self.confidence
             && let Some(conf_col) = model.conf_col
             && let Some(conf_field) = input.model().fields().get(conf_col)
@@ -715,6 +731,86 @@ fn coincidence_tables(
     )]
 }
 
+/// The performance evaluation index of every predicted category, one table per partition.
+///
+/// With `p` the share of the records predicted as the category that really are, and `q` the
+/// category's share of all records, the index is `ln(p / q)` when the model beats guessing and
+/// `ln((1 - q) / (1 - p))` when it does worse (`stream_gaps/analysis_performance*`: 5 of 12
+/// against 9 of 22 gives 0.018, 1 of 4 against 6 of 22 gives -0.031). A category that is never
+/// predicted has no row. GAP: a predicted category that never occurs has no oracle (no row).
+#[allow(clippy::too_many_arguments)]
+fn performance_tables(
+    input: &Table,
+    target_col: usize,
+    target_field: &Field,
+    pred_col: usize,
+    pred_field: &Field,
+    rows: &[usize],
+    part_col: Option<usize>,
+    titles: &[String],
+) -> Vec<DocumentTable> {
+    let one = |rows: &[usize]| -> Vec<Vec<String>> {
+        let pairs: Vec<(&Value, &Value)> = rows
+            .iter()
+            .filter_map(|&ri| input.rows().get(ri))
+            .filter_map(|row| Some((row.get(target_col)?, row.get(pred_col)?)))
+            .filter(|(tv, pv)| !target_field.is_missing(tv) && !pred_field.is_missing(pv))
+            .collect();
+        let present: Vec<Value> = pairs
+            .iter()
+            .flat_map(|(tv, pv)| [(*tv).clone(), (*pv).clone()])
+            .collect();
+        ordered_categories(target_field, &present)
+            .iter()
+            .filter_map(|category| {
+                let predicted = pairs.iter().filter(|(_, pv)| values_match(pv, category));
+                let (hits, total) = predicted.fold((0usize, 0usize), |(hits, total), (tv, _)| {
+                    (hits + usize::from(values_match(tv, category)), total + 1)
+                });
+                let actual = pairs
+                    .iter()
+                    .filter(|(tv, _)| values_match(tv, category))
+                    .count();
+                if total == 0 || actual == 0 {
+                    return None;
+                }
+                let p = hits as f64 / total as f64;
+                let q = actual as f64 / pairs.len() as f64;
+                let index = if p >= q {
+                    (p / q).ln()
+                } else {
+                    ((1.0 - q) / (1.0 - p)).ln()
+                };
+                Some(vec![
+                    format_cell_value(category, Some(target_field)),
+                    format_trimmed(index, 3),
+                ])
+            })
+            .collect()
+    };
+    let cats = partition_categories(input, part_col, rows);
+    if let Some(col) = part_col
+        && !cats.is_empty()
+    {
+        let part_field = input.model().fields().get(col);
+        return cats
+            .iter()
+            .map(|cat| {
+                let header = vec![
+                    format!(
+                        "{} = {}",
+                        partition_header_name(part_field),
+                        format_cell_value(cat, part_field)
+                    ),
+                    String::new(),
+                ];
+                titled(titles, header, one(&filter_rows(input, rows, col, cat)))
+            })
+            .collect();
+    }
+    vec![titled(titles, Vec::new(), one(rows))]
+}
+
 #[allow(clippy::too_many_arguments)]
 fn one_matrix(
     input: &Table,
@@ -743,8 +839,15 @@ fn one_matrix(
         .iter()
         .flat_map(|(tv, pv)| [tv.clone(), pv.clone()])
         .collect();
-    let columns = ordered_categories(target_field, &present);
-    let row_cats: Vec<Value> = columns
+    // Rows are the categories that occur, columns the ones that are predicted
+    // (`stream_gaps/analysis_performance_all`: `d` has a row and no column).
+    let categories = ordered_categories(target_field, &present);
+    let columns: Vec<Value> = categories
+        .iter()
+        .filter(|cat| pairs.iter().any(|(_, pv)| values_match(pv, cat)))
+        .cloned()
+        .collect();
+    let row_cats: Vec<Value> = categories
         .iter()
         .filter(|cat| pairs.iter().any(|(tv, _)| values_match(tv, cat)))
         .cloned()
@@ -925,7 +1028,7 @@ fn confidence_figures(
         }
         None => (
             format!("{}% Accuracy Above", format_trimmed(threshold_pct, 2)),
-            "--".to_string(),
+            "Never reached requested level".to_string(),
         ),
     };
 
@@ -935,7 +1038,8 @@ fn confidence_figures(
     // integer multiple of f would also fit those three cells.
     let factor = 2.0 * improve_fold;
     let denom = factor + 1.0;
-    let mut fold = "--".to_string();
+    // Never reached: the highest confidence, with no cases (`stream_gaps/analysis_performance_all`).
+    let mut fold = format!("{} (0% of cases)", format_trimmed(max_c, 3));
     for &t in &distinct {
         let (ok, tot) = strict_above(records, t);
         if tot == 0 {

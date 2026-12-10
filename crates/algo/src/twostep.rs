@@ -31,11 +31,13 @@
 //!   numeric labels (`ts_label_prefix`, `ts_label_number`).
 //!
 //! - CF-tree numbering: a full node (8 entries) is split before the next insertion descends
-//!   through it or adds a distinct leaf entry. Split the existing 8 entries, then insert the new
-//!   record into the nearer half, using each half's complete CF (`ts_prefix9`..`ts_prefix19`).
-//!   This applies to inner nodes too: waiting for a ninth child gives a different traversal
-//!   (`ts_leaves60/100/200`). A child's two replacement entries occupy its old position in the
-//!   parent, first seed's half followed by second seed's (`ts_leaves20`).
+//!   through it, absorbs into it, or adds a distinct leaf entry. Split the existing 8 entries,
+//!   then insert the new entry into the nearer half, using each half's complete CF
+//!   (`ts_prefix9`..`ts_prefix19`; splitting full leaves before absorption is also required when
+//!   threshold > 0, `cube320`, `cube324`, `line320`). This applies to inner nodes too: waiting
+//!   for a ninth child gives a different traversal (`ts_leaves60/100/200`). A child's two
+//!   replacement entries occupy its old position in the parent, first seed's half followed by
+//!   second seed's (`ts_leaves20`).
 //! - Split redistribution starts with the farthest pair, in entry order, one seed per half.
 //!   Among the remaining entries, take the one maximizing |d(entry, left) - d(entry, right)|,
 //!   append it to the nearer half, update that half's CF, and repeat. Distances use the growing
@@ -53,8 +55,27 @@
 //! The singleton probes also do not distinguish splitting an inner node immediately upon
 //! reaching 8 children from splitting it before the next insertion; we use the latter. Prefix
 //! probes ending at that boundary with fixed standardization would distinguish the timings.
-//! Outlier handling, the Euclidean distance and CF-tree rebuilds (a tree deeper than three
-//! levels) are not implemented.
+//! Outlier handling and the Euclidean distance are not implemented.
+//!
+//! CF-tree rebuilds. The rules were derived from Modeler's leaf entries (Modeler refuses more
+//! clusters than the tree has leaf entries, so asking for as many as it accepts shows them all):
+//!
+//! - The limit is on nodes, not levels: the tree may grow deeper than three levels, and is
+//!   rebuilt before a record is inserted when it has 73 (1 + 8 + 64) nodes or more. This is
+//!   checked once per record, even if the rebuilt tree is still that large.
+//! - The new threshold is the smallest distance above the current one between two entries of
+//!   the most crowded leaf: from the root, take the child with the most entries, among equals
+//!   the one with the most records, then the first. If that leaf has no such pair, all leaf
+//!   entries are searched (never observed).
+//! - The rebuild inserts all leaf entries, left to right, into an empty tree in the usual way.
+//!
+//! `team/cluster_analysis` (850 records) matches Modeler exactly, as do 12 of 14 further data sets
+//! that the rules were not derived from (probe `twostep_rebuild`: 450 to 20000 records, up to 6
+//! continuous and 3 categorical inputs, fixed and automatic cluster numbers, with and without
+//! standardization). The other two (uniform data in two fields; integers with many ties) give
+//! different clusters, so a rebuilt model stays marked `approximate`, and a linked nugget that
+//! saved Modeler's model of the same records keeps scoring with that one. Data that need no
+//! rebuild are unaffected.
 
 use crate::AlgoError;
 use crate::common::{data_field, field_categories, mining_field};
@@ -110,8 +131,21 @@ impl Default for TwoStepSettings {
 
 /// Leaf and inner nodes split their existing entries at this capacity (`maxBranch`).
 const MAX_BRANCH: usize = 8;
-/// Levels of the CF tree, leaves included (`maxLevel`).
+/// Nominal levels of the CF tree (`maxLevel`), setting [`MAX_NODES`].
 const MAX_LEVEL: usize = 3;
+/// Node count at which the CF tree is rebuilt before the next insertion
+/// (`1 + MAX_BRANCH + ... + MAX_BRANCH^(MAX_LEVEL - 1) = 73`).
+const MAX_NODES: usize = {
+    let mut total = 0;
+    let mut level_nodes = 1;
+    let mut level = 0;
+    while level < MAX_LEVEL {
+        total += level_nodes;
+        level_nodes *= MAX_BRANCH;
+        level += 1;
+    }
+    total
+};
 
 /// One input: continuous, or categorical with its categories.
 enum Input {
@@ -182,6 +216,7 @@ impl Measure<'_> {
 }
 
 enum Node {
+    /// Entries absorb records within the current distance threshold.
     Leaf(Vec<Cf>),
     Inner(Vec<(Cf, Node)>),
 }
@@ -203,22 +238,14 @@ impl Node {
         }
     }
 
-    /// Splits full nodes before descending or adding a distinct leaf entry. A child's two
-    /// replacement entries stay adjacent in the parent, with the first seed's half first.
+    /// Splits full nodes before descending, absorbing, or adding a distinct leaf entry. A child's
+    /// two replacement entries stay adjacent in the parent, with the first seed's half first.
     fn insert(
         &mut self,
         record: Cf,
         measure: &Measure<'_>,
+        threshold: f64,
     ) -> Result<Option<(Node, Node)>, AlgoError> {
-        if let Node::Leaf(entries) = self
-            && let Some((k, d)) = closest(entries.iter(), &record, measure)
-            && d <= 0.0
-            && let Some(entry) = entries.get_mut(k)
-        {
-            // Threshold 0: an identical record can join even a full leaf.
-            *entry = entry.add(&record);
-            return Ok(None);
-        }
         if self.len() >= MAX_BRANCH {
             let (mut left, mut right) = self.split(measure)?;
             let (Some(l), Some(r)) = (left.summary(), right.summary()) else {
@@ -231,7 +258,7 @@ impl Node {
             };
             // Both seeds own an entry, so each half has at most MAX_BRANCH - 1 entries.
             // Descending may split a child, but cannot split this half on the same insertion.
-            if target.insert(record, measure)?.is_some() {
+            if target.insert(record, measure, threshold)?.is_some() {
                 return Err(AlgoError::Data(
                     "a CF-tree split did not free an entry".into(),
                 ));
@@ -239,14 +266,18 @@ impl Node {
             return Ok(Some((left, right)));
         }
         match self {
-            Node::Leaf(entries) => entries.push(record),
+            Node::Leaf(entries) => {
+                if !absorb(entries, &record, measure, threshold) {
+                    entries.push(record);
+                }
+            }
             Node::Inner(children) => {
                 let (k, _) = closest(children.iter().map(|(cf, _)| cf), &record, measure)
                     .ok_or_else(|| AlgoError::Data("an empty CF-tree inner node".into()))?;
                 let child = children
                     .get_mut(k)
                     .ok_or_else(|| AlgoError::Data("no closest CF-tree child".into()))?;
-                match child.1.insert(record, measure)? {
+                match child.1.insert(record, measure, threshold)? {
                     None => {
                         child.0 = child
                             .1
@@ -263,6 +294,22 @@ impl Node {
             }
         }
         Ok(None)
+    }
+
+    /// Inserts `record` at the root, adding a new two-child root when the current root splits.
+    fn insert_root(
+        &mut self,
+        record: Cf,
+        measure: &Measure<'_>,
+        threshold: f64,
+    ) -> Result<(), AlgoError> {
+        if let Some((left, right)) = self.insert(record, measure, threshold)? {
+            let (Some(l), Some(r)) = (left.summary(), right.summary()) else {
+                return Err(AlgoError::Data("an empty CF-tree node".into()));
+            };
+            *self = Node::Inner(vec![(l, left), (r, right)]);
+        }
+        Ok(())
     }
 
     /// Seeds are the farthest pair. Redistribute by the greatest distance preference, updating
@@ -284,6 +331,79 @@ impl Node {
         }
     }
 
+    /// Total nodes in the subtree, leaves and inner nodes included.
+    fn node_count(&self) -> usize {
+        match self {
+            Node::Leaf(_) => 1,
+            Node::Inner(children) => {
+                1 + children
+                    .iter()
+                    .map(|(_, child)| child.node_count())
+                    .sum::<usize>()
+            }
+        }
+    }
+
+    /// The leaf entries of every leaf, left to right.
+    fn leaf_lists<'a>(&'a self, out: &mut Vec<&'a [Cf]>) {
+        match self {
+            Node::Leaf(entries) => out.push(entries),
+            Node::Inner(children) => {
+                for (_, child) in children {
+                    child.leaf_lists(out);
+                }
+            }
+        }
+    }
+
+    /// Rebuilds the CF tree at a larger threshold by re-inserting all existing leaf entries, in
+    /// left-to-right leaf order, into an empty tree with normal splitting and absorption.
+    fn rebuilt(self, measure: &Measure<'_>, threshold: f64) -> Result<Node, AlgoError> {
+        let mut entries = Vec::new();
+        self.leaves(&mut entries);
+        let mut new = Node::Leaf(Vec::new());
+        for entry in entries {
+            crate::check_cancelled()?;
+            new.insert_root(entry, measure, threshold)?;
+        }
+        Ok(new)
+    }
+
+    /// The threshold for the next rebuild (see the module docs). Descends from the root by
+    /// taking the child with the most entries (`child.len()`), breaking ties by record count
+    /// (`cf.n`) and retaining the first child on an exact tie. Falls back to all leaf entries
+    /// when that leaf has no pair above the current threshold.
+    fn next_threshold(&self, measure: &Measure<'_>, current: f64) -> f64 {
+        let mut node = self;
+        while let Node::Inner(children) = node {
+            let mut crowded: Option<(usize, f64, &Node)> = None;
+            for (cf, child) in children {
+                let better = crowded.is_none_or(|(most_len, most_n, _)| {
+                    child.len() > most_len || (child.len() == most_len && cf.n > most_n)
+                });
+                if better {
+                    crowded = Some((child.len(), cf.n, child));
+                }
+            }
+            let Some((_, _, child)) = crowded else {
+                break;
+            };
+            node = child;
+        }
+        let nearest = match node {
+            Node::Leaf(entries) => nearest_pair_above(entries, measure, current),
+            Node::Inner(_) => None,
+        };
+        nearest
+            .or_else(|| {
+                let mut lists = Vec::new();
+                self.leaf_lists(&mut lists);
+                let all: Vec<Cf> = lists.into_iter().flatten().cloned().collect();
+                nearest_pair_above(&all, measure, current)
+            })
+            .unwrap_or(current * 2.0 + 1e-6)
+    }
+
     fn leaves(self, out: &mut Vec<Cf>) {
         match self {
             Node::Leaf(entries) => out.extend(entries),
@@ -294,6 +414,32 @@ impl Node {
             }
         }
     }
+}
+
+/// Adds `record` to the nearest entry when it is within `threshold` of it.
+fn absorb(entries: &mut [Cf], record: &Cf, measure: &Measure<'_>, threshold: f64) -> bool {
+    if let Some((k, d)) = closest(entries.iter(), record, measure)
+        && d <= threshold
+        && let Some(entry) = entries.get_mut(k)
+    {
+        *entry = entry.add(record);
+        return true;
+    }
+    false
+}
+
+/// The smallest distance above `threshold` between two of the entries.
+fn nearest_pair_above(entries: &[Cf], measure: &Measure<'_>, threshold: f64) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for (i, a) in entries.iter().enumerate() {
+        for b in entries.iter().skip(i + 1) {
+            let d = measure.distance(a, b);
+            if d > threshold && best.is_none_or(|least| d < least) {
+                best = Some(d);
+            }
+        }
+    }
+    best
 }
 
 fn closest<'a>(
@@ -504,8 +650,12 @@ pub fn train(
         deltas.push(var);
     }
     let parameters = (2 * k_a(&columns) + levels_sum(&columns, &rows)) as f64;
-    let clusters = cluster(records, &deltas, parameters, settings)?;
-    Ok(pmml(table, &columns, &deltas, clusters, settings))
+    let (clusters, rebuilt) = cluster(records, &deltas, parameters, settings)?;
+    let mut trained = pmml(table, &columns, &deltas, clusters, settings);
+    if let Model::Clustering(model) = &mut trained.model {
+        model.approximate = rebuilt;
+    }
+    Ok(trained)
 }
 
 fn k_a(columns: &[Input]) -> usize {
@@ -540,33 +690,27 @@ fn levels_sum(columns: &[Input], rows: &[&Vec<Value>]) -> usize {
 
 /// Steps 1 and 2 on records given as one-record CFs: the CF tree, the agglomerative merge and
 /// the number of clusters. `parameters` is the criterion's parameter count per cluster,
-/// 2 K_A + sum_k (L_k - 1).
+/// 2 K_A + sum_k (L_k - 1). The flag tells whether the tree had to be rebuilt, which makes the
+/// result approximate.
 pub(crate) fn cluster(
     records: Vec<Cf>,
     deltas: &[f64],
     parameters: f64,
     settings: &TwoStepSettings,
-) -> Result<Vec<Cf>, AlgoError> {
+) -> Result<(Vec<Cf>, bool), AlgoError> {
     let n = records.len() as f64;
     let measure = Measure { deltas };
 
     // Step 1: the CF tree.
     let mut root = Node::Leaf(Vec::new());
-    let mut levels = 1;
+    let mut threshold = 0.0;
     for record in records {
         crate::check_cancelled()?;
-        if let Some((left, right)) = root.insert(record, &measure)? {
-            levels += 1;
-            if levels > MAX_LEVEL {
-                return Err(AlgoError::Unsupported(
-                    "TwoStep data that need a CF-tree rebuild (more than three levels)".into(),
-                ));
-            }
-            let (Some(l), Some(r)) = (left.summary(), right.summary()) else {
-                return Err(AlgoError::Data("an empty CF-tree node".into()));
-            };
-            root = Node::Inner(vec![(l, left), (r, right)]);
+        if root.node_count() >= MAX_NODES {
+            threshold = root.next_threshold(&measure, threshold);
+            root = root.rebuilt(&measure, threshold)?;
         }
+        root.insert_root(record, &measure, threshold)?;
     }
     let mut leaves = Vec::new();
     root.leaves(&mut leaves);
@@ -592,12 +736,13 @@ pub(crate) fn cluster(
     } else {
         settings.clusters
     };
-    solutions.get(&count).cloned().ok_or_else(|| {
+    let clusters = solutions.get(&count).cloned().ok_or_else(|| {
         AlgoError::Data(format!(
             "cannot build {count} clusters from {} distinct records",
             distances.len()
         ))
-    })
+    })?;
+    Ok((clusters, threshold > 0.0))
 }
 
 /// Merges the leaf entries down to one cluster. Returns the solutions with at most `keep`
@@ -821,6 +966,46 @@ fn pmml(
             clusters,
             missing_weights: Vec::new(),
             anomaly_cutoff: None,
+            approximate: false,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 3000 distinct records, far more than the 512 leaf entries a three-level tree holds,
+    /// in three well separated groups that arrive mixed.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn rebuilding_the_tree_keeps_separate_groups_apart() {
+        let records: Vec<Cf> = (0..3000_u32)
+            .map(|i| {
+                let group = f64::from(i % 3);
+                let spread = |step: u32| f64::from(i.wrapping_mul(step) % 997) / 997.0;
+                let sum = vec![20.0 * group + spread(613), -15.0 * group + spread(389)];
+                let sum_sq = sum.iter().map(|x| x * x).collect();
+                Cf {
+                    n: 1.0,
+                    sum,
+                    sum_sq,
+                    counts: Vec::new(),
+                }
+            })
+            .collect();
+        let settings = TwoStepSettings {
+            auto_clusters: false,
+            clusters: 3,
+            ..TwoStepSettings::default()
+        };
+        let (clusters, rebuilt) = cluster(records, &[268.0, 150.0], 4.0, &settings).unwrap();
+        assert!(rebuilt);
+        let mut found: Vec<(f64, f64)> = clusters.iter().map(|c| (c.sum[0] / c.n, c.n)).collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (group, (mean, size)) in found.iter().enumerate() {
+            assert!((mean - 20.0 * group as f64 - 0.5).abs() < 0.1, "{found:?}");
+            assert_eq!(*size, 1000.0, "{found:?}");
+        }
     }
 }

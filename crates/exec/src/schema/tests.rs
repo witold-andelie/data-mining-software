@@ -258,8 +258,7 @@ fn analysis_detection_method_reaches_the_executor() {
     );
     assert!(nodes::analysis::build(&n).is_ok());
     set(&mut n, "analysis", "performance", ParamValue::Bool(true));
-    let error = format!("{:?}", nodes::analysis::build(&n).err().unwrap());
-    assert!(error.contains("appendTagField"));
+    assert!(nodes::analysis::build(&n).is_ok());
 }
 #[test]
 fn logistic_intercept_changes_the_trained_model() {

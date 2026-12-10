@@ -114,10 +114,25 @@ pub fn build(node: &StreamNode) -> Result<Box<dyn Operator>, OperatorError> {
             }
             rows.sort_by_key(|(index, _, _)| *index);
             let default = or_default("deriveSetDefaultValue", "default");
-            let mut texts: Vec<&str> = rows.iter().map(|(_, name, _)| name.as_str()).collect();
-            texts.push(&default);
-            let (_, mut values) = literal_values(&texts);
-            let default = values.pop().unwrap_or(Value::Null);
+            // `undef` is CLEM's null, not a string: it must not turn numeric values into text.
+            let is_undef = |text: &str| text.trim() == "undef";
+            let texts: Vec<&str> = rows
+                .iter()
+                .map(|(_, name, _)| name.as_str())
+                .chain([default.as_str()])
+                .filter(|text| !is_undef(text))
+                .collect();
+            let (_, typed) = literal_values(&texts);
+            let mut typed = typed.into_iter();
+            let mut value_of = |text: &str| {
+                if is_undef(text) {
+                    Value::Null
+                } else {
+                    typed.next().unwrap_or(Value::Null)
+                }
+            };
+            let values: Vec<Value> = rows.iter().map(|(_, name, _)| value_of(name)).collect();
+            let default = value_of(&default);
             (
                 Kind::Set {
                     rows: rows

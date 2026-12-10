@@ -262,6 +262,7 @@ pub fn train(
             clusters,
             missing_weights,
             anomaly_cutoff: None,
+            approximate: false,
         }),
     })
 }
