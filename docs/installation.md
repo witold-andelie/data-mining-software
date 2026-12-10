@@ -10,8 +10,9 @@ unzip it and run `dms.exe`. Nothing else has to be installed (the C runtime is l
 code-signed, so Windows SmartScreen may warn you the first time: check the `.sha256` file, then choose
 **More info > Run anyway**.
 
-**macOS (Apple silicon):** the 0.6.1 disk image is not published yet; build from source as below. A downloaded
-disk image is signed ad hoc and not notarized, so macOS blocks it the first time; see
+**macOS (Apple silicon):** download the disk image **Data-Mining-0.6.1-macos-arm64.dmg** (19.5 MB, shown as 18.6 MiB on the same
+release page) together with its `.sha256` file, open it and drag **Data Mining** to Applications. The app is signed
+ad hoc and not notarized, so macOS blocks it the first time; see
 [Opening the downloaded app](#opening-the-downloaded-app-first-time).
 
 **Building it yourself:** the steps below build the app from source. They take a few commands and no configuration.
