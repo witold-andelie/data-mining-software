@@ -4,13 +4,13 @@
 
 ### Open, run and edit IBM SPSS Modeler 19 streams, without Modeler. An 18 to 19 MB download.
 
-**A data-mining workbench written in Rust, for macOS (Apple silicon) and Windows. Its results are compared with Modeler's own output on 1,601 recorded streams.**
+**A data-mining workbench written in Rust, for macOS (Apple silicon) and Windows. Its results are compared with Modeler's own output on 1,611 recorded streams.**
 
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/witold-andelie/data-mining-software?include_prereleases&label=download)](https://github.com/witold-andelie/data-mining-software/releases/tag/v0.6.0)
+[![Latest release](https://img.shields.io/github/v/release/witold-andelie/data-mining-software?include_prereleases&label=download)](https://github.com/witold-andelie/data-mining-software/releases/tag/v0.6.1)
 ![Rust 1.95](https://img.shields.io/badge/rust-1.95.0-orange.svg)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20(Apple%20silicon)%20%7C%20Windows%20x64-blue.svg)
-![Version](https://img.shields.io/badge/version-0.6.0-informational.svg)
+![Version](https://img.shields.io/badge/version-0.6.1-informational.svg)
 ![Status](https://img.shields.io/badge/status-active%20development-green.svg)
 
 **[Download](#download) · [First steps](#first-steps) · [Why it is different](#why-data-mining) · [Results](#results-at-a-glance) · [FAQ](#faq) · [Documentation](#documentation)**
@@ -36,15 +36,15 @@ repository (`cargo xtask regress`, `parity`, `perf`, `ci`) and carries the date 
 
 ### Download
 
-Version 0.6.0 is a pre-release. Pick your system, download, and check the file against its `.sha256` next to it.
+Version 0.6.1 is a pre-release. Pick your system, download, and check the file against its `.sha256` next to it.
 
 | System | Download | Size | First start |
 |---|---|---|---|
-| **macOS** (Apple silicon, macOS 11 or later) | [Data-Mining-0.6.0-macos-arm64.dmg](https://github.com/witold-andelie/data-mining-software/releases/download/v0.6.0/Data-Mining-0.6.0-macos-arm64.dmg) | 19.4 MB | Open the `.dmg`, drag **Data Mining** to Applications. macOS blocks the first start (ad hoc signed, not notarized): try to open it once, then **System Settings > Privacy & Security > Open Anyway**. |
-| **Windows** (x64) | [Data-Mining-0.6.0-windows-x64.zip](https://github.com/witold-andelie/data-mining-software/releases/download/v0.6.0/Data-Mining-0.6.0-windows-x64.zip) | 18.1 MB | Unzip, run `dms.exe`. Nothing else to install. Not code-signed, so SmartScreen may warn: **More info > Run anyway**. |
+| **macOS** (Apple silicon, macOS 11 or later) | The 0.6.1 disk image is not published yet; until then [build from source](docs/installation.md#quick-start-in-detail) | | |
+| **Windows** (x64) | [Data-Mining-0.6.1-windows-x64.zip](https://github.com/witold-andelie/data-mining-software/releases/download/v0.6.1/Data-Mining-0.6.1-windows-x64.zip) | 18.2 MB | Unzip, run `dms.exe`. Nothing else to install. Not code-signed, so SmartScreen may warn: **More info > Run anyway**. |
 
-All files, with their checksums, are on the [release page](https://github.com/witold-andelie/data-mining-software/releases/tag/v0.6.0)
-(GitHub shows sizes in MiB there: 18.5 and 17.2). Details, the steps verified on macOS 26.5.1 and the terminal
+All files, with their checksums, are on the [release page](https://github.com/witold-andelie/data-mining-software/releases/tag/v0.6.1)
+(GitHub shows sizes in MiB there: 17.3). Details, the steps verified on macOS 26.5.1 and the terminal
 alternative to *Open Anyway*: [Installation](docs/installation.md#opening-the-downloaded-app-first-time).
 
 ### First steps
@@ -94,8 +94,8 @@ jobs). The right Rust version (1.95.0) is selected by `rust-toolchain.toml`. Pac
 
 - **Opens Modeler streams without Modeler.** Decodes `.str` files; nodes and settings the app does not understand are
   kept exactly as saved and drawn with a dashed outline, so nothing is lost.
-- **Small and self-contained.** The macOS disk image is **19.4 MB** and the Windows download is **18.1 MB** (one
-  **32.8 MB** executable plus a 16.0 MB command-line tool), against **5.1 GB** for the Modeler 19 installation it replaces
+- **Small and self-contained.** The Windows download is **18.2 MB** and the macOS disk image (0.6.0) was **19.4 MB** (on Windows one
+  **32.9 MB** executable plus a 16.1 MB command-line tool), against **5.1 GB** for the Modeler 19 installation it replaces
   on the machine the oracles were recorded on. No Java runtime, no Spark, no database server and no Python are needed
   to open, edit and run streams; Python is only for the optional Python nodes.
 - **Runs them with verified results.** Each stream in a regression suite is run and every terminal node's input is
@@ -117,11 +117,11 @@ More on the design and what it contributes: [About](docs/about.md).
 
 | Question | Finding |
 |---|---|
-| Do results match Modeler? | A regression suite of **1,601 streams** is compared with Modeler's own batch output: **1,469 match exactly, 91 match to statistical parity, 41 are documented known gaps and 0 regress** (Windows, 2026-11-23, version 0.6.0). |
-| Same answers on Windows and macOS? | Yes: on 2026-11-23 the full regression on an Apple-silicon Mac classified all 1,601 streams exactly as on Windows. |
+| Do results match Modeler? | A regression suite of **1,611 streams** is compared with Modeler's own batch output: **1,479 match exactly, 91 match to statistical parity, 41 are documented known gaps and 0 regress** (Windows, 2026-12-10, version 0.6.1). |
+| Same answers on Windows and macOS? | Yes: on 2026-11-23 the full regression on an Apple-silicon Mac classified all 1,601 streams of version 0.6.0 exactly as on Windows. |
 | What is statistical rather than exact? | Models Modeler makes unreproducible (undocumented random numbers or optimizer stopping rule): MLP neural network, Kohonen, LSVM, Random Trees, Time Series, Sequence, Auto Cluster / Classifier / Numeric. Nothing statistical is presented as exact. |
 | What is not covered? | 41 documented known gaps and a handful of missing nodes and features: [Known gaps](docs/known-gaps.md). |
-| How big is it? | Download 18.1 MB (Windows) and 19.4 MB (macOS); `dms.exe` 32.8 MB, `Data Mining.app` 44.7 MB. A started app held about 300 MB (Windows working set) and 128 MB (macOS resident) on a generated 24-node stream. |
+| How big is it? | Download 18.2 MB (Windows, 0.6.1) and 19.4 MB (macOS, 0.6.0); `dms.exe` 32.9 MB, `Data Mining.app` 44.7 MB. A started app held about 300 MB (Windows working set) and 128 MB (macOS resident) on a generated 24-node stream. |
 
 Node coverage, generated from the node catalog by `cargo xtask parity` ([checklist](docs/parity-checklist.md)):
 
@@ -166,7 +166,7 @@ the [download table](#download). Both steps are described in [Installation](docs
 <details>
 <summary><strong>Will my results be identical to Modeler's?</strong></summary>
 
-For 1,469 of 1,601 recorded streams, yes, record by record. For 91 the models are equivalent in distribution but not
+For 1,479 of 1,611 recorded streams, yes, record by record. For 91 the models are equivalent in distribution but not
 numerically identical (random numbers, optimizer stopping rules). 41 are documented gaps with their reasons. See
 [Results and verification](docs/verification.md) and [Known gaps](docs/known-gaps.md).
 
@@ -247,7 +247,7 @@ If you use the software in research or teaching, please cite it as:
 @misc{ma2026datamining,
   author = {Ma, Wentao},
   title  = {Data Mining: a {Rust} workbench for {SPSS} {Modeler} 19 streams},
-  note   = {Software, version 0.6.0; code at https://github.com/witold-andelie/data-mining-software},
+  note   = {Software, version 0.6.1; code at https://github.com/witold-andelie/data-mining-software},
   year   = {2026}
 }
 ```

@@ -8,8 +8,8 @@ A **gap** is a place where our result differs from Modeler's, or where a Modeler
 `cargo xtask regress` lists every known gap with its reason in `xtask/known-gaps.tsv`, fails on a new difference, and
 fails on a listed gap that has since been fixed, so the list cannot go stale.
 
-**What it means in practice.** None of the gaps stops the core workflow (open, edit, run and save a stream): 1,560 of
-1,601 recorded streams agree with Modeler exactly (1,469) or statistically (91). What you may notice:
+**What it means in practice.** None of the gaps stops the core workflow (open, edit, run and save a stream): 1,570 of
+1,611 recorded streams agree with Modeler exactly (1,479) or statistically (91). What you may notice:
 
 1. A stream that uses a node we do not have runs up to that node and reports it; the rest of the stream is unaffected.
 2. Models that depend on random numbers or on Modeler's optimizer stopping rule give **equivalent but not identical**
@@ -19,7 +19,7 @@ fails on a listed gap that has since been fixed, so the list cannot go stale.
    [Statistical parity](#2-statistical-parity-91-streams-not-failures)).
 4. Nodes that sample without a seed (Balance) differ from run to run, in Modeler as well.
 
-### 1. Documented known gaps: 41 of 1,601 streams
+### 1. Documented known gaps: 41 of 1,611 streams
 
 | Group | Streams | What differs | Impact |
 |---|---|---|---|
